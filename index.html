@@ -395,7 +395,74 @@
 
     .final-score strong { font-size: 28px; letter-spacing: -.05em; }
     .final-score span { color: var(--muted); font-size: 14px; }
-    .result .actions { justify-content: center; }
+    .result .actions { justify-content: center; flex-wrap: wrap; gap: 10px; }
+
+    h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus {
+      outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent);
+      outline-offset: 4px;
+      border-radius: 3px;
+    }
+
+    .review-intro {
+      margin: 0 0 20px;
+      color: var(--muted);
+    }
+
+    .review-title { margin-bottom: 10px; }
+
+    .review-list {
+      display: grid;
+      gap: 12px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .review-item {
+      padding: 16px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: color-mix(in srgb, var(--surface) 92%, var(--page));
+    }
+
+    .review-item h3 {
+      margin: 0 0 12px;
+      font-size: 16px;
+      line-height: 1.4;
+    }
+
+    .review-status {
+      margin: 0 0 12px;
+      font-weight: 700;
+    }
+
+    .review-status.good { color: var(--green); }
+    .review-status.bad { color: var(--red); }
+
+    .review-detail {
+      margin: 8px 0 0;
+      font-size: 13px;
+    }
+
+    .review-detail strong { color: var(--ink); }
+    .review-explanation { color: var(--muted); }
+
+    .review-actions {
+      justify-content: flex-start;
+      margin-top: 16px;
+    }
+
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      clip-path: inset(50%);
+      border: 0;
+    }
 
     .footer-note {
       margin: 17px 0 0;
@@ -453,9 +520,10 @@
       </div>
       <span class="system-status"><span class="status-light" aria-hidden="true"></span> Systems nominal</span>
     </div>
-    <section class="card" aria-live="polite">
+    <section class="card">
       <div class="card-inner" id="quiz"></div>
     </section>
+    <p class="visually-hidden" id="view-announcement" aria-live="polite" aria-atomic="true"></p>
     <p class="footer-note">MISSION LOG · 10 QUESTIONS · DEEP SPACE KNOWLEDGE</p>
   </main>
 
@@ -525,9 +593,17 @@
     ];
 
     const quiz = document.querySelector("#quiz");
+    const viewAnnouncement = document.querySelector("#view-announcement");
     let current = 0;
     let score = 0;
     let answered = false;
+    const selectedAnswers = Array(questions.length).fill(null);
+
+    // Announce concise view changes instead of making assistive technology read the entire review.
+    function announceView(message, headingSelector) {
+      viewAnnouncement.textContent = message;
+      quiz.querySelector(headingSelector)?.focus();
+    }
 
     // Rebuild one step at a time so each question gets fresh controls and event handlers.
     function renderQuestion() {
@@ -545,7 +621,7 @@
           <div class="progress-fill" style="width:${progress}%"></div>
         </div>
         <p class="eyebrow">Deep space, quick wit</p>
-        <h1 class="question" id="question-title">${item.question}</h1>
+        <h1 class="question" id="question-title" tabindex="-1">${item.question}</h1>
         <div class="answers" role="group" aria-labelledby="question-title">
           ${item.answers.map((answer, index) => `
             <button class="answer" type="button" data-index="${index}">
@@ -581,6 +657,7 @@
       answered = true;
       const item = questions[current];
       const isCorrect = selected === item.correct;
+      selectedAnswers[current] = selected;
       if (isCorrect) score += 1;
 
       quiz.querySelectorAll(".answer").forEach((button, index) => {
@@ -614,7 +691,7 @@
       quiz.innerHTML = `
         <div class="topline">
           <span>Mission complete</span>
-          <span class="score"><span class="score-icon" aria-hidden="true">✦</span> ${score} <span aria-hidden="true">/ ${questions.length}</span></span>
+          <span class="score" aria-label="Score ${score} out of ${questions.length}"><span class="score-icon" aria-hidden="true">✦</span> ${score} <span aria-hidden="true">/ ${questions.length}</span></span>
         </div>
         <div class="progress-track" role="progressbar" aria-label="Quiz progress" aria-valuemin="0" aria-valuemax="${questions.length}" aria-valuenow="${questions.length}">
           <div class="progress-fill" style="width:100%"></div>
@@ -622,19 +699,54 @@
         <div class="result">
           <div class="result-emoji" aria-hidden="true">${reaction.emoji}</div>
           <p class="eyebrow">Your cosmic report</p>
-          <h2>${reaction.title}</h2>
+          <h2 id="results-title" tabindex="-1">${reaction.title}</h2>
           <p class="result-copy">${reaction.copy}</p>
           <p class="final-score"><strong>${score}</strong><span>out of ${questions.length} correct</span></p>
           <div class="actions">
+            <button class="secondary-button" id="review" type="button">Review answers</button>
             <button class="secondary-button" id="restart" type="button">↻ &nbsp;Play again</button>
           </div>
         </div>
       `;
+      announceView(`Quiz complete. You scored ${score} out of ${questions.length}.`, "#results-title");
+      quiz.querySelector("#review").addEventListener("click", renderReview);
       quiz.querySelector("#restart").addEventListener("click", () => {
         current = 0;
         score = 0;
+        selectedAnswers.fill(null);
+        viewAnnouncement.textContent = "";
         renderQuestion();
+        quiz.querySelector("#question-title").focus();
       });
+    }
+
+    // Build the review from the original question bank and the saved response for each question.
+    function renderReview() {
+      quiz.innerHTML = `
+        <p class="eyebrow">Mission debrief</p>
+        <h2 class="review-title" id="review-title" tabindex="-1">Answer review</h2>
+        <p class="review-intro">Your final score remains ${score} out of ${questions.length}.</p>
+        <ol class="review-list">
+          ${questions.map((item, index) => {
+            const selected = selectedAnswers[index];
+            const isCorrect = selected === item.correct;
+            return `
+              <li class="review-item">
+                <h3>Question ${index + 1}: ${item.question}</h3>
+                <p class="review-status ${isCorrect ? "good" : "bad"}">${isCorrect ? "Correct" : "Incorrect"}</p>
+                <p class="review-detail"><strong>Your answer:</strong> ${item.answers[selected]}</p>
+                <p class="review-detail"><strong>Correct answer:</strong> ${item.answers[item.correct]}</p>
+                <p class="review-detail review-explanation"><strong>Explanation:</strong> ${item.explanation}</p>
+              </li>
+            `;
+          }).join("")}
+        </ol>
+        <div class="actions review-actions">
+          <button class="secondary-button" id="back-to-results" type="button">Back to results</button>
+        </div>
+      `;
+      announceView(`Answer review. ${questions.length} questions, with selected answers and explanations.`, "#review-title");
+      quiz.querySelector("#back-to-results").addEventListener("click", renderResults);
     }
 
     renderQuestion();
